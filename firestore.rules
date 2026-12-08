@@ -1,0 +1,747 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVES (Phase 3) ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHandle(handle) {
+      return handle is string && handle.size() >= 4 && handle.size() <= 32 && handle.matches('^[A-Z0-9._\\-]+$');
+    }
+
+    function isValidRole(role) {
+      return role in ['manutencao', 'gestor', 'operacao'];
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'danielsilvacerqueira.santos@ucsal.edu.br'
+      );
+    }
+
+    // Master Gate relational lookups (called ONLY after auth + static validation)
+    function clinicDoc(clinicId) {
+      return get(/databases/$(database)/documents/clinics/$(clinicId));
+    }
+
+    function isClinicOwner(clinicId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/clinics/$(clinicId))
+        && clinicDoc(clinicId).data.ownerId == request.auth.uid;
+    }
+
+    function isClinicMember(clinicId) {
+      return isClinicOwner(clinicId) || (
+        isSignedIn()
+        && exists(/databases/$(database)/documents/clinics/$(clinicId))
+        && exists(/databases/$(database)/documents/clinics/$(clinicId)/members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/clinics/$(clinicId)/members/$(request.auth.uid)).data.active == true
+      );
+    }
+
+    function isClinicManager(clinicId) {
+      return isClinicOwner(clinicId) || (
+        isClinicMember(clinicId)
+        && get(/databases/$(database)/documents/clinics/$(clinicId)/members/$(request.auth.uid)).data.role in ['manutencao', 'gestor']
+      );
+    }
+
+    // --- VALIDATION BLUEPRINTS (Pillar 2: Anti-Update-Gap) ---
+    function isValidClinicWorkspace(data, clinicId) {
+      return data.keys().hasAll([
+          'clinicId', 'ownerId', 'clinicName', 'clinicCity',
+          'accessKeyHandle', 'config', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'clinicId', 'ownerId', 'clinicName', 'clinicCity',
+          'clinicCnpj', 'accessKeyHandle', 'config', 'createdAt', 'updatedAt'
+        ])
+        && data.clinicId == clinicId
+        && isValidId(data.clinicId)
+        && isValidId(data.ownerId)
+        && data.clinicName is string && data.clinicName.size() >= 3 && data.clinicName.size() <= 140
+        && data.clinicCity is string && data.clinicCity.size() >= 2 && data.clinicCity.size() <= 120
+        && (!('clinicCnpj' in data) || (data.clinicCnpj is string && data.clinicCnpj.size() <= 24))
+        && isValidHandle(data.accessKeyHandle)
+        && data.config is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAccessKeyReservation(data, handle) {
+      return data.keys().hasAll(['handle', 'clinicId', 'ownerId', 'createdAt'])
+        && data.keys().hasOnly(['handle', 'clinicId', 'ownerId', 'createdAt'])
+        && data.handle == handle
+        && isValidHandle(data.handle)
+        && isValidId(data.clinicId)
+        && data.ownerId == request.auth.uid
+        && data.createdAt == request.time;
+    }
+
+    function isValidClinicMember(data, clinicId, memberId) {
+      return data.keys().hasAll(['uid', 'clinicId', 'ownerId', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'clinicId', 'ownerId', 'displayName', 'role', 'active', 'createdAt', 'updatedAt'])
+        && data.uid == memberId
+        && isValidId(data.uid)
+        && data.clinicId == clinicId
+        && isValidId(data.ownerId)
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100
+        && isValidRole(data.role)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupply(data, clinicId, supplyId) {
+      return data.keys().hasAll([
+          'id', 'clinicId', 'ownerId', 'code', 'name',
+          'category', 'unit', 'minStock', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'clinicId', 'ownerId', 'code', 'name',
+          'category', 'unit', 'minStock', 'dailyAvgProvisional',
+          'active', 'createdAt', 'updatedAt'
+        ])
+        && data.id == supplyId
+        && data.clinicId == clinicId
+        && isValidId(data.ownerId)
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 40
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 140
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 32
+        && data.minStock is number && data.minStock >= 0 && data.minStock <= 10000000
+        && (!('dailyAvgProvisional' in data) || (data.dailyAvgProvisional is number && data.dailyAvgProvisional >= 0 && data.dailyAvgProvisional <= 1000000))
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStockLot(data, clinicId, lotId) {
+      return data.keys().hasAll([
+          'id', 'clinicId', 'ownerId', 'supplyId', 'lotNumber',
+          'expiryDate', 'quantity', 'unitCost', 'supplierId',
+          'locationId', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'clinicId', 'ownerId', 'supplyId', 'lotNumber',
+          'expiryDate', 'quantity', 'unitCost', 'supplierId',
+          'locationId', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.id == lotId
+        && data.clinicId == clinicId
+        && isValidId(data.ownerId)
+        && isValidId(data.supplyId)
+        && data.lotNumber is string && data.lotNumber.size() >= 1 && data.lotNumber.size() <= 64
+        && data.expiryDate is string && data.expiryDate.size() >= 8 && data.expiryDate.size() <= 20
+        && data.quantity is number && data.quantity >= 0 && data.quantity <= 10000000
+        && data.unitCost is number && data.unitCost >= 0 && data.unitCost <= 10000000
+        && data.supplierId is string && data.supplierId.size() <= 80
+        && data.locationId is string && data.locationId.size() <= 80
+        && data.status in ['disponivel', 'pendente_conferencia', 'bloqueado', 'em_quarentena']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProcedureKit(data, clinicId, kitId) {
+      return data.keys().hasAll([
+          'id', 'clinicId', 'ownerId', 'name', 'category',
+          'items', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'clinicId', 'ownerId', 'name', 'category',
+          'description', 'items', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.id == kitId
+        && data.clinicId == clinicId
+        && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 140
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 80
+        && (!('description' in data) || (data.description is string && data.description.size() <= 400))
+        && data.items is list && data.items.size() <= 50
+        && (data.items.size() == 0 || data.items[0] is map)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLocation(data, clinicId, locationId) {
+      return data.keys().hasAll(['id', 'clinicId', 'ownerId', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'clinicId', 'ownerId', 'name', 'type', 'createdAt', 'updatedAt'])
+        && data.id == locationId
+        && data.clinicId == clinicId
+        && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && (!('type' in data) || (data.type is string && data.type.size() <= 40))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupplier(data, clinicId, supplierId) {
+      return data.keys().hasAll(['id', 'clinicId', 'ownerId', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'clinicId', 'ownerId', 'name', 'leadTimeHours', 'createdAt', 'updatedAt'])
+        && data.id == supplierId
+        && data.clinicId == clinicId
+        && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 140
+        && (!('leadTimeHours' in data) || (data.leadTimeHours is number && data.leadTimeHours >= 0 && data.leadTimeHours <= 10000))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMovement(data, clinicId, movementId) {
+      return data.keys().hasAll(['id', 'clinicId', 'ownerId', 'type', 'timestamp', 'userName', 'userRole', 'payload', 'createdAt'])
+        && data.keys().hasOnly(['id', 'clinicId', 'ownerId', 'type', 'timestamp', 'userName', 'userRole', 'payload', 'createdAt'])
+        && data.id == movementId
+        && data.clinicId == clinicId
+        && isValidId(data.ownerId)
+        && data.type is string && data.type.size() >= 1 && data.type.size() <= 40
+        && data.timestamp is string && data.timestamp.size() >= 8 && data.timestamp.size() <= 40
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
+        && isValidRole(data.userRole)
+        && data.payload is map
+        && data.createdAt is timestamp;
+    }
+
+    function isValidOperationalDoc(data, clinicId, docId) {
+      return data.keys().hasAll(['id', 'clinicId', 'ownerId', 'status', 'payload', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'clinicId', 'ownerId', 'status', 'payload', 'createdAt', 'updatedAt'])
+        && data.id == docId
+        && data.clinicId == clinicId
+        && isValidId(data.ownerId)
+        && data.status is string && data.status.size() >= 1 && data.status.size() <= 60
+        && data.payload is map
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data, clinicId, logId) {
+      return data.keys().hasAll([
+          'id', 'clinicId', 'ownerId', 'timestamp', 'userName',
+          'userRole', 'action', 'entityType', 'entityId', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'clinicId', 'ownerId', 'timestamp', 'userName',
+          'userRole', 'action', 'entityType', 'entityId', 'summary', 'createdAt'
+        ])
+        && data.id == logId
+        && data.clinicId == clinicId
+        && isValidId(data.ownerId)
+        && data.timestamp is string && data.timestamp.size() >= 8 && data.timestamp.size() <= 40
+        && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100
+        && isValidRole(data.userRole)
+        && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+        && data.entityType is string && data.entityType.size() >= 1 && data.entityType.size() <= 60
+        && data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 100
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserPublic(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'lastClinicId', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && (!('lastClinicId' in data) || (data.lastClinicId is string && data.lastClinicId.size() <= 80))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['ownerId', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'email', 'createdAt', 'updatedAt'])
+        && data.ownerId == userId
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 180
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- ADMINS (Trusted lookup table) ---
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (request.auth.uid == adminUid || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // --- ACCESS KEYS (Global unique clinic @HANDLE reservation) ---
+    match /accessKeys/{handle} {
+      allow get: if isSignedIn() && isValidHandle(handle) && (
+        resource == null || existing().ownerId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidHandle(handle)
+        && isValidAccessKeyReservation(incoming(), handle)
+        && existsAfter(/databases/$(database)/documents/clinics/$(incoming().clinicId));
+      allow update: if false;
+      allow delete: if isVerified() && isValidHandle(handle) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // --- USERS (Split Collection PII Isolation) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserPublic(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isValidUserPublic(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'lastClinicId', 'updatedAt']))
+        );
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isSignedIn() && isValidId(userId) && isValidId(docId) && (request.auth.uid == userId || isAdmin());
+        allow list: if false;
+        allow create: if isVerified()
+          && isValidId(userId)
+          && docId == 'info'
+          && request.auth.uid == userId
+          && isValidUserPrivate(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified()
+          && isValidId(userId)
+          && docId == 'info'
+          && isValidUserPrivate(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (request.auth.uid == userId && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']))
+          );
+        allow delete: if false;
+      }
+    }
+
+    // --- CLINICS (Master Document & Tenant Subcollections) ---
+    match /clinics/{clinicId} {
+      allow get: if isSignedIn() && isValidId(clinicId) && (
+        resource == null || existing().ownerId == request.auth.uid || isClinicMember(clinicId) || isAdmin()
+      );
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(clinicId)
+        && incoming().ownerId == request.auth.uid
+        && isValidClinicWorkspace(incoming(), clinicId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(clinicId)
+        && isValidClinicWorkspace(incoming(), clinicId)
+        && incoming().clinicId == existing().clinicId
+        && incoming().ownerId == existing().ownerId
+        && incoming().accessKeyHandle == existing().accessKeyHandle
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['clinicName', 'clinicCity', 'clinicCnpj', 'config', 'updatedAt']))
+        );
+      allow delete: if isVerified() && isValidId(clinicId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+
+      // Members RBAC subcollection
+      match /members/{memberId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(memberId) && (
+          request.auth.uid == memberId || isClinicOwner(clinicId) || isAdmin()
+        );
+        allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(memberId)
+          && incoming().ownerId == request.auth.uid
+          && isValidClinicMember(incoming(), clinicId, memberId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isClinicOwner(clinicId) || isAdmin());
+        allow update: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(memberId)
+          && isValidClinicMember(incoming(), clinicId, memberId)
+          && incoming().uid == existing().uid
+          && incoming().clinicId == existing().clinicId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isClinicOwner(clinicId) && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'active', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidId(clinicId) && isValidId(memberId) && (
+          isClinicOwner(clinicId) || isAdmin()
+        );
+      }
+
+      // Supplies catalog
+      match /supplies/{supplyId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(supplyId) && (
+          isClinicMember(clinicId) || isAdmin()
+        );
+        allow list: if isSignedIn() && (
+          resource.data.ownerId == request.auth.uid || isClinicMember(clinicId)
+        );
+        allow create: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(supplyId)
+          && incoming().ownerId == request.auth.uid
+          && isValidSupply(incoming(), clinicId, supplyId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isClinicOwner(clinicId) || isClinicManager(clinicId) || isAdmin());
+        allow update: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(supplyId)
+          && isValidSupply(incoming(), clinicId, supplyId)
+          && incoming().id == existing().id
+          && incoming().clinicId == existing().clinicId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isClinicManager(clinicId) && incoming().diff(existing()).affectedKeys().hasOnly(['code', 'name', 'category', 'unit', 'minStock', 'dailyAvgProvisional', 'active', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidId(clinicId) && isValidId(supplyId) && (
+          isClinicOwner(clinicId) || isClinicManager(clinicId) || isAdmin()
+        );
+      }
+
+      // Stock lots
+      match /lots/{lotId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(lotId) && (
+          isClinicMember(clinicId) || isAdmin()
+        );
+        allow list: if isSignedIn() && (
+          resource.data.ownerId == request.auth.uid || isClinicMember(clinicId)
+        );
+        allow create: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(lotId)
+          && incoming().ownerId == request.auth.uid
+          && isValidStockLot(incoming(), clinicId, lotId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isClinicMember(clinicId) || isAdmin());
+        allow update: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(lotId)
+          && isValidStockLot(incoming(), clinicId, lotId)
+          && incoming().id == existing().id
+          && incoming().clinicId == existing().clinicId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isClinicManager(clinicId) && incoming().diff(existing()).affectedKeys().hasOnly(['lotNumber', 'expiryDate', 'quantity', 'unitCost', 'supplierId', 'locationId', 'status', 'updatedAt'])) ||
+            (isClinicMember(clinicId) && incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'status', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidId(clinicId) && isValidId(lotId) && (
+          isClinicOwner(clinicId) || isAdmin()
+        );
+      }
+
+      // Procedure kits
+      match /kits/{kitId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(kitId) && (
+          isClinicMember(clinicId) || isAdmin()
+        );
+        allow list: if isSignedIn() && (
+          resource.data.ownerId == request.auth.uid || isClinicMember(clinicId)
+        );
+        allow create: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(kitId)
+          && incoming().ownerId == request.auth.uid
+          && isValidProcedureKit(incoming(), clinicId, kitId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isClinicOwner(clinicId) || isClinicManager(clinicId) || isAdmin());
+        allow update: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(kitId)
+          && isValidProcedureKit(incoming(), clinicId, kitId)
+          && incoming().id == existing().id
+          && incoming().clinicId == existing().clinicId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isClinicManager(clinicId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'description', 'items', 'active', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidId(clinicId) && isValidId(kitId) && (
+          isClinicOwner(clinicId) || isClinicManager(clinicId) || isAdmin()
+        );
+      }
+
+      // Locations
+      match /locations/{locationId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(locationId) && (
+          isClinicMember(clinicId) || isAdmin()
+        );
+        allow list: if isSignedIn() && (
+          resource.data.ownerId == request.auth.uid || isClinicMember(clinicId)
+        );
+        allow create: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(locationId)
+          && incoming().ownerId == request.auth.uid
+          && isValidLocation(incoming(), clinicId, locationId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isClinicManager(clinicId) || isAdmin());
+        allow update: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(locationId)
+          && isValidLocation(incoming(), clinicId, locationId)
+          && incoming().id == existing().id
+          && incoming().clinicId == existing().clinicId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isClinicManager(clinicId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'type', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidId(clinicId) && isValidId(locationId) && (
+          isClinicOwner(clinicId) || isAdmin()
+        );
+      }
+
+      // Suppliers
+      match /suppliers/{supplierId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(supplierId) && (
+          isClinicMember(clinicId) || isAdmin()
+        );
+        allow list: if isSignedIn() && (
+          resource.data.ownerId == request.auth.uid || isClinicMember(clinicId)
+        );
+        allow create: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(supplierId)
+          && incoming().ownerId == request.auth.uid
+          && isValidSupplier(incoming(), clinicId, supplierId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isClinicManager(clinicId) || isAdmin());
+        allow update: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(supplierId)
+          && isValidSupplier(incoming(), clinicId, supplierId)
+          && incoming().id == existing().id
+          && incoming().clinicId == existing().clinicId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isClinicManager(clinicId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'leadTimeHours', 'updatedAt']))
+          );
+        allow delete: if isVerified() && isValidId(clinicId) && isValidId(supplierId) && (
+          isClinicOwner(clinicId) || isAdmin()
+        );
+      }
+
+      // Immutable stock movements
+      match /movements/{movementId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(movementId) && (
+          isClinicMember(clinicId) || isAdmin()
+        );
+        allow list: if isSignedIn() && (
+          resource.data.ownerId == request.auth.uid || isClinicMember(clinicId)
+        );
+        allow create: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(movementId)
+          && incoming().ownerId == request.auth.uid
+          && isValidMovement(incoming(), clinicId, movementId)
+          && incoming().createdAt == request.time
+          && (isClinicMember(clinicId) || isAdmin());
+        allow update, delete: if false;
+      }
+
+      // Stock receipts
+      match /receipts/{receiptId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(receiptId) && (
+          isClinicMember(clinicId) || isAdmin()
+        );
+        allow list: if isSignedIn() && (
+          resource.data.ownerId == request.auth.uid || isClinicMember(clinicId)
+        );
+        allow create: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(receiptId)
+          && incoming().ownerId == request.auth.uid
+          && isValidOperationalDoc(incoming(), clinicId, receiptId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isClinicMember(clinicId) || isAdmin());
+        allow update: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(receiptId)
+          && isValidOperationalDoc(incoming(), clinicId, receiptId)
+          && incoming().id == existing().id
+          && incoming().clinicId == existing().clinicId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isClinicMember(clinicId) && !(existing().status in ['rejeitado']) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'payload', 'updatedAt']))
+          );
+        allow delete: if false;
+      }
+
+      // Quarantine & returns
+      match /quarantine/{entryId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(entryId) && (
+          isClinicMember(clinicId) || isAdmin()
+        );
+        allow list: if isSignedIn() && (
+          resource.data.ownerId == request.auth.uid || isClinicMember(clinicId)
+        );
+        allow create: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(entryId)
+          && incoming().ownerId == request.auth.uid
+          && isValidOperationalDoc(incoming(), clinicId, entryId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isClinicMember(clinicId) || isAdmin());
+        allow update: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(entryId)
+          && isValidOperationalDoc(incoming(), clinicId, entryId)
+          && incoming().id == existing().id
+          && incoming().clinicId == existing().clinicId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isClinicMember(clinicId) && !(existing().status in ['reintegrado', 'rejeitado_reutilizacao']) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'payload', 'updatedAt']))
+          );
+        allow delete: if false;
+      }
+
+      // Quotations (with terminal state lock)
+      match /quotations/{quotationId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(quotationId) && (
+          isClinicManager(clinicId) || isAdmin()
+        );
+        allow list: if isSignedIn() && (
+          resource.data.ownerId == request.auth.uid || isClinicManager(clinicId)
+        );
+        allow create: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(quotationId)
+          && incoming().ownerId == request.auth.uid
+          && isValidOperationalDoc(incoming(), clinicId, quotationId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isClinicManager(clinicId) || isAdmin());
+        allow update: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(quotationId)
+          && isValidOperationalDoc(incoming(), clinicId, quotationId)
+          && incoming().id == existing().id
+          && incoming().clinicId == existing().clinicId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isClinicManager(clinicId) && !(existing().status in ['aprovada', 'rejeitada']) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'payload', 'updatedAt']))
+          );
+        allow delete: if false;
+      }
+
+      // Physical inventory sessions (with terminal state lock)
+      match /inventories/{sessionId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(sessionId) && (
+          isClinicMember(clinicId) || isAdmin()
+        );
+        allow list: if isSignedIn() && (
+          resource.data.ownerId == request.auth.uid || isClinicMember(clinicId)
+        );
+        allow create: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(sessionId)
+          && incoming().ownerId == request.auth.uid
+          && isValidOperationalDoc(incoming(), clinicId, sessionId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (isClinicMember(clinicId) || isAdmin());
+        allow update: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(sessionId)
+          && isValidOperationalDoc(incoming(), clinicId, sessionId)
+          && incoming().id == existing().id
+          && incoming().clinicId == existing().clinicId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() ||
+            (isClinicManager(clinicId) && !(existing().status in ['aprovado', 'rejeitado']) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'payload', 'updatedAt']))
+          );
+        allow delete: if false;
+      }
+
+      // Immutable audit trail
+      match /auditLogs/{logId} {
+        allow get: if isSignedIn() && isValidId(clinicId) && isValidId(logId) && (
+          isClinicManager(clinicId) || isAdmin()
+        );
+        allow list: if isSignedIn() && (
+          resource.data.ownerId == request.auth.uid || isClinicManager(clinicId)
+        );
+        allow create: if isVerified()
+          && isValidId(clinicId)
+          && isValidId(logId)
+          && incoming().ownerId == request.auth.uid
+          && isValidAuditLog(incoming(), clinicId, logId)
+          && incoming().createdAt == request.time
+          && (isClinicMember(clinicId) || isAdmin());
+        allow update, delete: if false;
+      }
+    }
+  }
+}

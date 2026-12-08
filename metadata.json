@@ -1,0 +1,6 @@
+{
+  "name": "DDV CLINIC",
+  "description": "Plataforma inteligente para gestão integrada de insumos de saúde, controle FEFO, baixa por kits de procedimentos, cotações com alçada e painel financeiro.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

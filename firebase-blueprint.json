@@ -1,0 +1,389 @@
+{
+  "entities": {
+    "ClinicWorkspace": {
+      "title": "ClinicWorkspace",
+      "description": "Documento mestre da clínica no DDV CLINIC contendo metadados, chave única e configurações operacionais.",
+      "type": "object",
+      "properties": {
+        "clinicId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clinicName": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 140
+        },
+        "clinicCity": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "clinicCnpj": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "accessKeyHandle": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9._\\-]+$"
+        },
+        "config": {
+          "type": "object",
+          "description": "Parâmetros operacionais nativos (limites de alerta, alçada de cotação, regras FEFO)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "clinicId",
+        "ownerId",
+        "clinicName",
+        "clinicCity",
+        "accessKeyHandle",
+        "config",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AccessKeyReservation": {
+      "title": "AccessKeyReservation",
+      "description": "Reserva global única para a chave de acesso (@HANDLE) de cada clínica.",
+      "type": "object",
+      "properties": {
+        "handle": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9._\\-]+$"
+        },
+        "clinicId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["handle", "clinicId", "ownerId", "createdAt"]
+    },
+    "ClinicMember": {
+      "title": "ClinicMember",
+      "description": "Membro autorizado de uma clínica e seu perfil RBAC (sem PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "clinicId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": ["manutencao", "gestor", "operacao"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "clinicId", "ownerId", "displayName", "role", "active", "createdAt", "updatedAt"]
+    },
+    "SupplyItem": {
+      "title": "SupplyItem",
+      "description": "Insumo cadastrado no catálogo da clínica.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clinicId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "unit": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "minStock": { "type": "number" },
+        "dailyAvgProvisional": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "clinicId", "ownerId", "code", "name", "category", "unit", "minStock", "active", "createdAt", "updatedAt"]
+    },
+    "StockLotItem": {
+      "title": "StockLotItem",
+      "description": "Lote físico de insumo com validade, custo unitário e status FEFO.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clinicId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplyId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lotNumber": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "expiryDate": { "type": "string", "minLength": 8, "maxLength": 20 },
+        "quantity": { "type": "number" },
+        "unitCost": { "type": "number" },
+        "supplierId": { "type": "string", "maxLength": 80 },
+        "locationId": { "type": "string", "maxLength": 80 },
+        "status": {
+          "type": "string",
+          "enum": ["disponivel", "pendente_conferencia", "bloqueado", "em_quarentena"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "clinicId", "ownerId", "supplyId", "lotNumber", "expiryDate", "quantity", "unitCost", "supplierId", "locationId", "status", "createdAt", "updatedAt"]
+    },
+    "ProcedureKitItem": {
+      "title": "ProcedureKitItem",
+      "description": "Kit padronizado de procedimento clínico com lista limitada de itens.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clinicId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 400 },
+        "items": { "type": "array" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "clinicId", "ownerId", "name", "category", "items", "active", "createdAt", "updatedAt"]
+    },
+    "ClinicLocationItem": {
+      "title": "ClinicLocationItem",
+      "description": "Local ou sala de armazenamento da clínica.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clinicId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "type": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "clinicId", "ownerId", "name", "createdAt", "updatedAt"]
+    },
+    "SupplierItem": {
+      "title": "SupplierItem",
+      "description": "Fornecedor homologado de insumos da clínica.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clinicId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "leadTimeHours": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "clinicId", "ownerId", "name", "createdAt", "updatedAt"]
+    },
+    "StockMovementRecord": {
+      "title": "StockMovementRecord",
+      "description": "Registro imutável de entrada, baixa por kit, descarte ou ajuste de estoque.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clinicId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "maxLength": 40 },
+        "timestamp": { "type": "string", "maxLength": 40 },
+        "userName": { "type": "string", "maxLength": 100 },
+        "userRole": { "type": "string", "enum": ["manutencao", "gestor", "operacao"] },
+        "payload": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "clinicId", "ownerId", "type", "timestamp", "userName", "userRole", "payload", "createdAt"]
+    },
+    "OperationalDocument": {
+      "title": "OperationalDocument",
+      "description": "Registro operacional estruturado (recebimento, quarentena, cotação ou inventário) vinculado à clínica.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clinicId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "maxLength": 60 },
+        "payload": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "clinicId", "ownerId", "status", "payload", "createdAt", "updatedAt"]
+    },
+    "AuditLogRecord": {
+      "title": "AuditLogRecord",
+      "description": "Trilha de auditoria imutável das ações da clínica.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clinicId": { "type": "string", "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "timestamp": { "type": "string", "maxLength": 40 },
+        "userName": { "type": "string", "maxLength": 100 },
+        "userRole": { "type": "string", "enum": ["manutencao", "gestor", "operacao"] },
+        "action": { "type": "string", "maxLength": 80 },
+        "entityType": { "type": "string", "maxLength": 60 },
+        "entityId": { "type": "string", "maxLength": 100 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "clinicId", "ownerId", "timestamp", "userName", "userRole", "action", "entityType", "entityId", "summary", "createdAt"]
+    },
+    "UserProfilePublic": {
+      "title": "UserProfilePublic",
+      "description": "Perfil mínimo do usuário autenticado sem dados pessoais sensíveis (PII).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "lastClinicId": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Dados pessoais sensíveis (PII) isolados, acessíveis apenas pelo próprio titular.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 180 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "email", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Registro confiável de administrador da plataforma.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/clinics/{clinicId}": {
+      "schema": { "$ref": "#/entities/ClinicWorkspace" },
+      "description": "Documento mestre de cada clínica isolada por proprietário/membros."
+    },
+    "/clinics/{clinicId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/ClinicMember" },
+      "description": "Membros autorizados e papéis RBAC da clínica."
+    },
+    "/clinics/{clinicId}/supplies/{supplyId}": {
+      "schema": { "$ref": "#/entities/SupplyItem" },
+      "description": "Catálogo de insumos da clínica."
+    },
+    "/clinics/{clinicId}/lots/{lotId}": {
+      "schema": { "$ref": "#/entities/StockLotItem" },
+      "description": "Lotes em estoque da clínica com controle FEFO."
+    },
+    "/clinics/{clinicId}/kits/{kitId}": {
+      "schema": { "$ref": "#/entities/ProcedureKitItem" },
+      "description": "Kits de procedimentos da clínica."
+    },
+    "/clinics/{clinicId}/locations/{locationId}": {
+      "schema": { "$ref": "#/entities/ClinicLocationItem" },
+      "description": "Locais de armazenamento da clínica."
+    },
+    "/clinics/{clinicId}/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/SupplierItem" },
+      "description": "Fornecedores da clínica."
+    },
+    "/clinics/{clinicId}/movements/{movementId}": {
+      "schema": { "$ref": "#/entities/StockMovementRecord" },
+      "description": "Histórico imutável de movimentações de estoque."
+    },
+    "/clinics/{clinicId}/receipts/{receiptId}": {
+      "schema": { "$ref": "#/entities/OperationalDocument" },
+      "description": "Notas e conferências de recebimento de estoque."
+    },
+    "/clinics/{clinicId}/quarantine/{entryId}": {
+      "schema": { "$ref": "#/entities/OperationalDocument" },
+      "description": "Sobras e itens em quarentena/avaliação."
+    },
+    "/clinics/{clinicId}/quotations/{quotationId}": {
+      "schema": { "$ref": "#/entities/OperationalDocument" },
+      "description": "Cotações e aprovações de compra."
+    },
+    "/clinics/{clinicId}/inventories/{sessionId}": {
+      "schema": { "$ref": "#/entities/OperationalDocument" },
+      "description": "Sessões de inventário físico e ajustes."
+    },
+    "/clinics/{clinicId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogRecord" },
+      "description": "Trilha de auditoria imutável da clínica."
+    },
+    "/accessKeys/{handle}": {
+      "schema": { "$ref": "#/entities/AccessKeyReservation" },
+      "description": "Reserva global única de chaves de acesso (@HANDLE)."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfilePublic" },
+      "description": "Perfil mínimo sem PII do usuário autenticado."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Dados pessoais (PII) isolados do usuário."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Lista confiável de administradores da plataforma."
+    }
+  }
+}
